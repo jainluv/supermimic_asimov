@@ -1,18 +1,57 @@
 # SuperMimic
 
-This directory contains the original SuperMimic codebase, retained in this workspace as a reference for its learned world-model and policy-training architecture.
+This is the original [HybridRobotics/SuperMimic](https://github.com/HybridRobotics/supermimic) codebase. It trains humanoid whole-body motion trackers using a learned differentiable world model. This checkout is kept as the upstream reference for the Asimov implementation.
 
-SuperMimic is a humanoid motion-tracking framework built on MJLab. Its original workflow trains a policy to follow supplied motion references using a learned differentiable world model.
+The active Asimov scratch-locomotion project is in [`../supermimic-asimov/`](../supermimic-asimov/). It is a separate, reference-free velocity-commanded task. The commands in this README run the original reference-conditioned SuperMimic workflow.
 
-## In this workspace
+## Dependency
 
-The original implementation is kept separate from the Asimov adaptation. The active Asimov project is in [`../supermimic-asimov/`](../supermimic-asimov/), and uses the local [`../asimov-mjlab/`](../asimov-mjlab/) package.
+This checkout's `pyproject.toml` points to a sibling `mjlab_research/` directory:
 
-This checkout is primarily retained for source comparison. Its own `pyproject.toml` declares a separate sibling MJLab dependency for standalone installation; the Asimov scratch-locomotion project does not depend on this checkout.
+```toml
+mjlab = { path = "../mjlab_research", editable = true }
+```
 
-## Upstream
+To install the original project, `mjlab_research/` must exist beside `supermimic/`. This dependency is separate from the Asimov locomotion project, which uses `../asimov-mjlab`.
 
-- [SuperMimic project](https://github.com/HybridRobotics/supermimic)
-- [Project website](https://supermimic.github.io/)
+## Install
 
-Refer to the upstream project for its original setup instructions, supported tasks and usage.
+Install `uv` if needed:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+With `mjlab_research/` available at the sibling path:
+
+```bash
+cd ~/supermimic_ws/supermimic
+uv sync
+```
+
+## Train
+
+The upstream README lists these G1 tasks:
+
+- `SuperMimic-GenCoord-G1`
+- `SuperMimic-MaxCoord-G1`
+
+Train a policy (select the task and GPU for your machine):
+
+```bash
+CUDA_VISIBLE_DEVICES=0 uv run src/supermimic/scripts/train.py \
+  SuperMimic-GenCoord-G1 --runner.run_name my_experiment
+```
+
+## Play
+
+Play a run using its Weights & Biases run path:
+
+```bash
+uv run src/supermimic/scripts/play.py \
+  SuperMimic-GenCoord-G1 --wandb-path <ENTITY/PROJECT/RUN_ID>
+```
+
+These commands are for the original G1 motion-tracking tasks. To train and view the Asimov scratch policy from local checkpoint files, use `supermimic-asimov/README.md`.
+
+See the [upstream repository](https://github.com/HybridRobotics/supermimic) for project updates and details.
