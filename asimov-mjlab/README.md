@@ -1,13 +1,19 @@
-# Asimov MJLab workspace fork
+# Asimov MJLab
 
-This local MJLab source tree is the simulator dependency used by the
-`supermimic-asimov` project. It includes the MuJoCo-Warp environment stack and
-the Asimov 12-DoF biped model under `src/mjlab/asset_zoo/robots/asimov/`.
+An Asimov-specific MJLab codebase providing the robot model and simulation integration used by the locomotion project.
 
-The Asimov robot definition, actuator constants, MJCF, and mesh assets are
-loaded from this source tree. Keep this directory beside `supermimic-asimov`
-when installing the workspace because the SuperMimic project resolves `mjlab`
-through the relative path `../asimov-mjlab`.
+## Role
 
-This package is a local workspace dependency, not a prebuilt wheel. Install it
-through `uv sync` from the sibling `supermimic-asimov` project.
+This repository contains the MJLab package, Asimov robot description, MJCF model, assets, actuator configuration and simulation components.
+
+The active project, [`../supermimic-asimov/`](../supermimic-asimov/), installs this checkout as an editable local dependency:
+
+```toml
+mjlab = { path = "../asimov-mjlab", editable = true }
+```
+
+Keep this directory alongside `supermimic-asimov` so the local dependency path resolves.
+
+## Upstream
+
+This is the workspace's Asimov-specific MJLab fork. For the upstream simulator, see [MJLab](https://github.com/mujocolab/mjlab).
