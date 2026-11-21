@@ -44,6 +44,15 @@ class PlayConfig:
 
 
 def play(task_id: str, cfg: PlayConfig) -> None:
+  if task_id in {
+    "SuperMimic-ScratchLocomotion-Asimov-12DOF",
+    "SuperMimic-GenCoord-Asimov-12DOF",
+  }:
+    raise SystemExit(
+      "This Asimov task has no motion reference or ghost. Use "
+      "`python -m supermimic.scripts.play_scratch_locomotion "
+      "SuperMimic-ScratchLocomotion-Asimov-12DOF --checkpoint-dir <run-dir>`."
+    )
   configure_torch_backends()
   device = cfg.device or ("cuda:0" if torch.cuda.is_available() else "cpu")
 

@@ -48,6 +48,17 @@ def main() -> None:
     return_unknown_args=True,
     config=(tyro.conf.AvoidSubcommands, tyro.conf.FlagConversionOff),
   )
+  if chosen_task in {
+    "SuperMimic-ScratchLocomotion-Asimov-12DOF",
+    "SuperMimic-GenCoord-Asimov-12DOF",
+  }:
+    raise SystemExit(
+      "This Asimov task is now reference-free. Use "
+      "`python -m supermimic.scripts.train_scratch_locomotion "
+      "SuperMimic-ScratchLocomotion-Asimov-12DOF` instead of the legacy "
+      "motion-imitation train.py entrypoint."
+    )
+
   args = tyro.cli(
     TrainConfig,
     args=remaining_args,

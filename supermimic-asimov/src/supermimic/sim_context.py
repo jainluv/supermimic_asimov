@@ -58,8 +58,9 @@ class SimContextSpec(ABC):
 class FootFrictionSpec(SimContextSpec):
   """Per-env tangential foot friction read from one matching geom.
 
-  mjlab's ``foot_friction`` event uses ``shared_random=True``, so all matching
-  geoms in one env carry the same value; we read from the first match.
+  This is valid when matched geoms share one friction value. If an environment
+  randomizes each foot independently, the context must be expanded to carry
+  one value per foot rather than reading only the first match.
   """
 
   name = "foot_friction"

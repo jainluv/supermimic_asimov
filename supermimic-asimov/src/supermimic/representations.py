@@ -496,7 +496,13 @@ class GenCoordRepresentation(StateRepresentation):
 
   def bind(self, env: ManagerBasedRlEnv, sim_context: SimContext) -> None:
     super().bind(env, sim_context)
-    self.fk = env.command_manager.get_term("motion").motion.fk
+    # Motion-tracking still binds the clip's full-body FK. Reference-free
+    # GenCoord locomotion intentionally has no MotionCommand; its foot-only
+    # differentiable FK is owned by ScratchLocomotionWorldModelEnv instead.
+    if "motion" in env.command_manager.active_terms:
+      self.fk = env.command_manager.get_term("motion").motion.fk
+    else:
+      self.fk = None
 
   def represent(self, full_state: torch.Tensor) -> torch.Tensor:
     flat = full_state.reshape(-1, self.full_state_dim)

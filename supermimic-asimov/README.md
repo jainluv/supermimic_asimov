@@ -1,180 +1,243 @@
-# SuperMimic Asimov adaptation
+# Asimov Reference-Free Locomotion with a SuperMimic-Inspired World Model
 
-## Purpose
+This directory contains the active Asimov 12-DoF scratch-locomotion implementation. It uses MJLab/MuJoCo-Warp for simulation and a learned world-model/actor training pipeline inspired by SuperMimic.
 
-This is the working port of SuperMimic's GenCoord motion-imitation method to the Asimov 12-DoF legs. The core training target is a learned, differentiable neural dynamics model of the Asimov MJLab environment, followed by policy optimization through imagined rollouts of that model.
+**This is the reference-free experiment.** Its objective is to learn command-conditioned locomotion from simulator interaction. It does not train against a walking-reference NPZ, demonstration clip, motion library, or copied gait. The older reference-conditioned GenCoord workflow may still exist elsewhere in the workspace, but it is a different task and is not the active scratch training objective.
 
-## Algorithm used
+> **Research status:** Experimental. A previous 1,000-iteration scratch run produced a reloadable `actor.pt` and `world_model.pt`. A fresh 10,000-iteration run is the current training target. Stable walking, robust command tracking, held-out world-model accuracy, and sim-to-real transfer remain to be demonstrated. The native viewer currently does not render the original green/blue ghost overlay.
 
-The supported training path is:
-
-1. Run the current policy in the real MJLab simulation.
-2. Store state, action, next-state, termination and simulator-context data in SuperMimic's replay buffer.
-3. Train `WorldModelLearner` on replay windows to fit the neural dynamics model.
-4. Roll out the learned model inside the differentiable world-model environment.
-5. Update the actor by backpropagating the imagined return through the frozen learned dynamics (BPTT). The default actor-critic variant also fits a critic using GAE; that is not PPO.
-6. Save the learned dynamics/context parameters and policy checkpoints.
-
-`train.py` is the only supported training entry point for this project.
-
-## Key files
+## 1. Active task
 
 ```text
-scripts/
-├── convert_asimov_walking_reference.py
-├── validate_asimov_reference.py
-└── inspect_world_model.py
+SuperMimic-ScratchLocomotion-Asimov-12DOF
+```
 
+The robot has 12 actuated joints, in this action order:
+
+```text
+left_hip_pitch_joint
+left_hip_roll_joint
+left_hip_yaw_joint
+left_knee_joint
+left_ankle_pitch_joint
+left_ankle_roll_joint
+right_hip_pitch_joint
+right_hip_roll_joint
+right_hip_yaw_joint
+right_knee_joint
+right_ankle_pitch_joint
+right_ankle_roll_joint
+```
+
+The policy receives a velocity command with three values:
+
+```text
+[vx, vy, wz]
+```
+
+where `vx` is forward linear velocity, `vy` is lateral linear velocity, and `wz` is yaw rate. In the recorded 1,000-iteration run, the configured command ranges were:
+
+```text
+vx: [ 0.0,  0.6]
+vy: [-0.1,  0.1]
+wz: [-0.3,  0.3]
+```
+
+These are command-sampling ranges, not verified tracking limits. A policy must be evaluated against measured simulator velocities before claiming command tracking.
+
+## 2. Training concept
+
+The implementation follows this high-level loop:
+
+1. The current actor acts in the Asimov MJLab environment.
+2. The runner records simulator transitions and stores them in a replay buffer.
+3. The world-model learner fits a neural dynamics model on replay windows.
+4. The learned dynamics model is used to generate imagined rollouts.
+5. The actor is optimised through those imagined rollouts using differentiable model dynamics and backpropagation through time (BPTT).
+6. The runner periodically saves the actor and world-model parameters.
+
+This is not a conventional PPO training entry point. The active script is `train_scratch_locomotion.py`, and the active runner is `ScratchLocomotionRunner`. Do not confuse this experiment with the legacy reference-conditioned `train.py` / `play.py` pipeline.
+
+## 3. Important implementation files
+
+```text
 src/supermimic/
 ├── scripts/
-│   ├── train.py
-│   ├── play.py
-│   └── benchmark.py
+│   ├── train_scratch_locomotion.py
+│   ├── play_scratch_locomotion.py
+│   └── validate_scratch_locomotion.py
+├── envs/
+│   └── scratch_locomotion_env.py
 ├── runners/
-│   └── supermimic_runner.py
-├── learners/
-│   ├── wm_learner.py
-│   └── policy_learner.py
-├── models.py
-├── replay_buffer.py
-├── sim_context.py
-├── representations/
-├── backends/
-└── tasks/
-    ├── asimov_env_cfgs.py
-    └── ...
+│   └── scratch_locomotion_runner.py
+├── tasks/
+│   └── asimov_scratch_env_cfg.py
+└── utils/
+    └── asimov_fk.py
 ```
 
-This checkout does not include a standalone Asimov PPO runner or `train_ppo.py` entry point, and the Asimov MJLab PPO velocity-task registration package is absent. The `ActorCriticPolicyLearner` used by `SuperMimicRunner` remains because it inherits from `BpttPolicyLearner` and differentiates the actor's imagined return through the learned model; GAE is used only for the critic update, not as a PPO policy update.
+The task configuration connects the Asimov MJLab robot to the scratch-locomotion environment. The runner owns replay collection, world-model and actor updates, run metadata, and checkpoint saving. The playback script reconstructs the configured model, loads the saved world model and actor, and executes the policy in a one-environment simulation.
 
-## Setup
+## 4. Development environment
+
+The current Linux workstation uses a Python 3.13 virtual environment named `mimic` inside this directory. The editable MJLab dependency is the sibling checkout `../asimov-mjlab/`.
+
+Activate the existing environment:
 
 ```bash
 cd ~/supermimic_ws/supermimic-asimov
-uv sync
-uv run python -c "import mjlab.tasks, supermimic.tasks; print('imports OK')"
+source mimic/bin/activate
 ```
 
-## Convert the Asimov reference
-
-The source CSV is located in the MJLab checkout and includes 12 joint trajectories plus four Cartesian marker groups. The current supported GenCoord reference keeps the pelvis fixed and uses the 12 joint trajectories. The Cartesian columns are preserved in the NPZ for review but are not currently used as training loss terms.
+Or call the interpreter directly:
 
 ```bash
 cd ~/supermimic_ws/supermimic-asimov
-uv run python scripts/convert_asimov_walking_reference.py \
-  --csv ../asimov-mjlab/src/mjlab/asset_zoo/robots/asimov/assets/walking_reference.csv \
-  --mjcf ../asimov-mjlab/src/mjlab/asset_zoo/robots/asimov/xmls/asimov.xml \
-  --output ../data/asimov_walking_rootonly.npz \
-  --fps 50 \
-  --root-height 0.75
+mimic/bin/python -c "import mjlab.tasks, supermimic.tasks; print('imports OK')"
 ```
 
-The converter does not fabricate root translation. Because the source file does not provide a root trajectory, this output is a fixed-root joint-motion reference, not a travelling locomotion clip.
-
-Validate:
+For a fresh environment on the same Linux/CUDA setup, the workspace has used:
 
 ```bash
-uv run python scripts/validate_asimov_reference.py ../data/asimov_walking_rootonly.npz
+cd ~/supermimic_ws/supermimic-asimov
+uv venv mimic --python 3.13
+source mimic/bin/activate
+uv sync --active --python 3.13 --extra cu128 --no-dev \
+  --default-index https://pypi.org/simple \
+  --no-sources-package mujoco
 ```
 
-## Validate task registration
+The explicit PyPI default and `--no-sources-package mujoco` are part of the dependency-resolution workaround used in this workspace. Check the project's current `pyproject.toml` and local source configuration before changing index settings. Do not run a plain `uv sync` as a blind repair step on an already working environment.
+
+## 5. Start a fresh 10,000-iteration run
+
+The following command starts a **new run from initialised parameters**. It does not resume a saved actor or world model:
 
 ```bash
-uv run python -c "import mjlab.tasks, supermimic.tasks; from mjlab.tasks.registry import list_tasks; print([t for t in list_tasks() if 'Asimov' in t])"
+cd ~/supermimic_ws/supermimic-asimov
+mimic/bin/python src/supermimic/scripts/train_scratch_locomotion.py \
+  SuperMimic-ScratchLocomotion-Asimov-12DOF \
+  --runner.max-iterations 10000 \
+  --runner.save-interval 500 \
+  --runner.headless True \
+  --runner.use-wandb False
 ```
 
-Expected Asimov task:
+Configuration:
+
+| Option | Value | Purpose |
+|---|---:|---|
+| `max_iterations` | `10000` | Training iteration target for this run. |
+| `save_interval` | `500` | Periodic checkpoint interval. |
+| `headless` | `True` | No training viewer window. |
+| `use_wandb` | `False` | Local run without W&B logging. |
+
+Keep the training terminal open while the process is running. To inspect output from another terminal, locate the run directory and log files under `logs/`. If you interrupt training, the latest periodic checkpoint may be available, but do not assume the runner can resume optimiser/replay-buffer state unless resume support has been explicitly implemented and tested.
+
+### Run metadata
+
+Every run should be inspected through its `training_metadata.json`. The previous development checkpoint recorded:
+
+```json
+{
+  "task": "SuperMimic-ScratchLocomotion-Asimov-12DOF",
+  "reference_free": true,
+  "representation": "gencoord",
+  "actor_obs": "rep_state",
+  "history_length": 1,
+  "latent_dim": 32,
+  "max_iterations": 1000,
+  "iteration": 999,
+  "num_envs": 8,
+  "save_interval": 100
+}
+```
+
+That metadata describes the earlier 1,000-iteration run only. The new 10,000-iteration run should have a separate timestamped directory and metadata reflecting the new command-line overrides.
+
+The same previous run recorded world-model hidden widths `(512, 512, 512)`, actor hidden widths `(512, 256, 128)`, critic hidden widths `(256, 128)`, replay buffer size `2000`, replay ratio `8`, and latent dimension `32`. Use the metadata from the actual checkpoint being evaluated rather than relying on defaults in the source code.
+
+## 6. Checkpoints
+
+Scratch checkpoints are written under:
 
 ```text
-SuperMimic-GenCoord-Asimov-12DOF
+logs/SuperMimic-ScratchLocomotion-Asimov-12DOF/scratch/<timestamp>/
 ```
 
-## Train the world model and motion policy
+The playback script requires both files:
 
-Start with a smoke run:
+```text
+actor.pt
+world_model.pt
+```
+
+`training_metadata.json` is also important because it records the architecture and training configuration needed to reconstruct the actor/world model consistently.
+
+List recent actor checkpoints:
 
 ```bash
 cd ~/supermimic_ws/supermimic-asimov
-WANDB_MODE=offline CUDA_VISIBLE_DEVICES=0 \
-uv run src/supermimic/scripts/train.py \
-  SuperMimic-GenCoord-Asimov-12DOF \
-  --motion_file ../data/asimov_walking_rootonly.npz \
-  --num_envs 64 \
-  --runner.run_name asimov_gencoord_world_model_smoke \
-  --runner.sampling-mode uniform
+find logs/SuperMimic-ScratchLocomotion-Asimov-12DOF \
+  -type f -name actor.pt -printf '%TY-%Tm-%Td %TH:%TM  %p\n' \
+  | sort -r | head -20
 ```
 
-The command intentionally uses `src/supermimic/scripts/train.py`, which constructs `SuperMimicRunner`. It does not call the deleted standalone PPO runner.
-
-Inspect available options:
+Before launching playback, verify that the same directory contains all required files:
 
 ```bash
-uv run src/supermimic/scripts/train.py --help
+CKPT="logs/SuperMimic-ScratchLocomotion-Asimov-12DOF/scratch/<timestamp>"
+test -s "$CKPT/actor.pt" && test -s "$CKPT/world_model.pt" \
+  && test -s "$CKPT/training_metadata.json" \
+  && echo "Complete scratch checkpoint: $CKPT"
 ```
 
-## World-model checkpoint
+## 7. Play the trained policy in the native viewer
 
-The runner builds the `Dynamics` network from the Asimov environment dimensions. Its default hidden widths are `(2048, 2048, 2048)`. It learns from simulator transitions stored in the replay buffer.
-
-The runner creates timestamped local directories:
-
-```text
-logs/SuperMimic-GenCoord-Asimov-12DOF/<timestamp>/
-```
-
-At each save interval (default 1000 iterations), it writes:
-
-- `world_model.pt`: `dynamics` and `sim_context` state dictionaries.
-- `actor.pt`: learned actor state dictionary.
-- `critic.pt`: critic state dictionary when the actor-critic learner is selected.
-
-Find and inspect the newest world model:
+Open a second terminal so the training process can continue independently. Point playback at a complete checkpoint directory:
 
 ```bash
-find logs/SuperMimic-GenCoord-Asimov-12DOF -type f -name world_model.pt \
-  -printf '%T+ %p\n' 2>/dev/null | sort -r | head -10
-
-uv run python scripts/inspect_world_model.py \
-  logs/SuperMimic-GenCoord-Asimov-12DOF/<timestamp>/world_model.pt
+cd ~/supermimic_ws/supermimic-asimov
+mimic/bin/python src/supermimic/scripts/play_scratch_locomotion.py \
+  SuperMimic-ScratchLocomotion-Asimov-12DOF \
+  --checkpoint-dir logs/SuperMimic-ScratchLocomotion-Asimov-12DOF/scratch/<timestamp> \
+  --device cuda
 ```
 
-The inspection script checks required state-dictionary groups, tensor counts and finite values. It does not calculate held-out prediction error. Before claiming that the world model learned accurate dynamics, evaluate its one-step and multi-step predictions against transitions held out from MJLab.
+The playback script uses the scratch task and loads `actor.pt` and `world_model.pt`. It does not need `--motion-file` and must not be pointed at a reference NPZ. Avoid using the older reference-conditioned `play.py` for this task.
 
-## Playback
+### Native viewer versus ghost visualisation
 
-```bash
-uv run src/supermimic/scripts/play.py --help
-```
+The scratch playback implementation launches `mjlab.viewer.NativeMujocoViewer` and supplies a policy adapter that builds the actor input from the live environment observation, current twist command, and learned representation. This displays the actual MuJoCo robot and environment.
 
-Use the local checkpoint options documented by that CLI and point it to the run directory containing the required model files.
+The green/blue ghost visualisation from the original SuperMimic viewer is not currently connected to this scratch playback path. The original viewer mixin expects reference-motion command data and replay-goal tables. Importing it unchanged would couple the reference-free experiment back to a reference-conditioned task. A proper overlay should be implemented separately by predicting future states from the live state using the learned world model and rendering those predictions without consulting any demonstration/reference data.
 
-## Benchmark
+## 8. What counts as successful locomotion?
 
-```bash
-uv run src/supermimic/scripts/benchmark.py --help
-```
+A viewer window opening or the robot moving its joints is not enough. Evaluate multiple fixed seeds and command sequences. At minimum, record:
 
-## Logs and checkpoints
+- Fall/termination rate and time survived.
+- Measured versus commanded `vx`, `vy`, and `wz`.
+- Body/pelvis height and roll/pitch stability.
+- Left/right leg alternation and step periodicity.
+- Foot clearance, stance/swing timing, and ground contact.
+- Horizontal drift and sliding.
+- Action saturation, joint limits, and control effort.
+- Performance across different reset seeds and command combinations.
+- Held-out one-step and multi-step world-model prediction error against the real simulator.
 
-```bash
-# Latest world-model checkpoints
-find logs/SuperMimic-GenCoord-Asimov-12DOF -type f -name world_model.pt \
-  -printf '%T+ %p\n' 2>/dev/null | sort -r | head -20
+A policy that attempts to move but falls is evidence of an early learned behaviour, not successful locomotion. Training duration alone does not establish success. Likewise, a completed 10,000-iteration run or low training loss does not replace evaluation.
 
-# All actor/critic/world-model files
-find logs/SuperMimic-GenCoord-Asimov-12DOF -type f \
-  \( -name actor.pt -o -name critic.pt -o -name world_model.pt \) \
-  -printf '%T+ %p\n' 2>/dev/null | sort -r | head -50
+## 9. Current limitations
 
-nvidia-smi
-```
+- Stable walking and command tracking are not yet quantitatively demonstrated.
+- A 10,000-iteration target is an experiment setting, not a guarantee that the policy will converge.
+- The native scratch viewer currently has no green/blue predicted ghost overlay.
+- World-model accuracy must be measured on held-out simulator transitions, including multi-step prediction.
+- Contact timing, foot clearance, slip, and gait alternation need explicit evaluation.
+- This is a simulation experiment; no hardware control or sim-to-real success is claimed.
+- This task is reference-free and command-conditioned. It is not a motion imitation policy and does not reproduce a supplied human or robot motion clip.
 
-## What is still not complete
+## 10. Relation to upstream SuperMimic
 
-- The current GenCoord port tracks the pelvis as its anchor and represents the legs through the 12 generalized joint coordinates. It is not a MaxCoord full-body Cartesian implementation.
-- The current CSV marker groups are preserved but are not used in the training loss.
-- The reference contains no root trajectory, so the current converted motion is fixed-root.
-- A saved checkpoint does not prove world-model prediction accuracy or imitation success.
-- Held-out one-step/multi-step model validation and quantitative policy evaluation must be run before reporting success.
-
-Do not describe the current integration as a validated full locomotion or sim-to-real port until these checks pass.
+The project takes inspiration from [HybridRobotics/SuperMimic](https://github.com/HybridRobotics/supermimic), which presents a differentiable-world-model approach for humanoid motion tracking. The Asimov scratch task changes the objective: it learns velocity-commanded locomotion without an external motion reference. That makes the project a SuperMimic-inspired reference-free locomotion experiment, not an exact reproduction of the upstream task or its reported motion-tracking metrics.

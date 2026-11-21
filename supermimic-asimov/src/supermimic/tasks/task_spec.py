@@ -1,10 +1,9 @@
 """Per-task specs for the multi-encoder actor.
 
 A ``TaskSpec`` bundles everything needed to route one task through the actor:
-the goal width and two pure functions that turn either a motion clip
-(training) or a user-supplied command (inference) into the ``goal_obs``
-tensor the encoder consumes. Reward is motion-tracking for every
-task and lives in the WM env, not here.
+the goal width and functions that turn either a motion clip or a simulator
+command into the ``goal_obs`` tensor the encoder consumes. Reward computation
+lives in the task's imagined environment and is not part of the actor spec.
 """
 
 from __future__ import annotations
@@ -48,7 +47,7 @@ class DiscreteGoalSpec:
 type GoalSpec = ContinuousGoalSpec | DiscreteGoalSpec
 
 
-ExtractFromMotion = Callable[["MotionLoader", torch.Tensor, torch.Tensor], torch.Tensor]
+ExtractTrainingGoal = Callable[..., torch.Tensor]
 BuildInferenceGoalObs = Callable[[torch.Tensor], torch.Tensor]
 PrecomputeReplayGoal = Callable[["MotionLoader"], torch.Tensor]
 
@@ -216,3 +215,34 @@ def resolve_task_specs(
       device,
     ),
   ]
+
+
+
+def make_scratch_velocity_task(
+  lin_vel_x_range: tuple[float, float] = (0.25, 0.8),
+  lin_vel_y_range: tuple[float, float] = (-0.10, 0.10),
+  ang_vel_z_range: tuple[float, float] = (-0.30, 0.30),
+) -> TaskSpec:
+  """A 3-D command-only slot with no reference-motion extraction.
+
+  ``extract_training_goal`` is kept for the shared TaskSpec interface, but its
+  first argument is already the simulator command tensor, not a MotionLoader.
+  """
+  return TaskSpec(
+    name="velocity",
+    goal_dim=3,
+    extract_training_goal=lambda command, _unused_time, _aux: command,
+    goal_specs=(
+      ContinuousGoalSpec(
+        "Forward velocity (m/s)", *lin_vel_x_range, step=0.05, default=0.4
+      ),
+      ContinuousGoalSpec(
+        "Lateral velocity (m/s)", *lin_vel_y_range, step=0.05, default=0.0
+      ),
+      ContinuousGoalSpec(
+        "Yaw rate (rad/s)", *ang_vel_z_range, step=0.05, default=0.0
+      ),
+    ),
+    build_inference_goal_obs=lambda raw: raw,
+    raw_goal_dim=3,
+  )
