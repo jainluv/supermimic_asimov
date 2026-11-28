@@ -72,3 +72,6 @@ wandb/
 logs/
 outputs/
 checkpoints/
+
+# Local patch and recovery backups
+.*_backups/
