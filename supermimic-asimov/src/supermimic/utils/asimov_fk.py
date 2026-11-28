@@ -164,3 +164,76 @@ class AsimovLegKinematics:
       feet.append(p)
 
     return torch.stack(feet, dim=-2)
+
+
+  def foot_orientations(
+    self,
+    root_quat_w: torch.Tensor,
+    joint_pos: torch.Tensor,
+  ) -> torch.Tensor:
+    """Return left/right toe-link world rotation matrices (..., 2, 3, 3).
+
+    The toe-link frame is fixed to the ankle-roll frame in the Asimov MJCF.
+    Its local +Z axis is the sole-up normal used by the stance flat-foot term.
+    """
+    if joint_pos.shape[-1] != 12:
+      raise ValueError(f"Expected 12 joint positions, got {joint_pos.shape[-1]}")
+    q = joint_pos.index_select(-1, self._indices)
+    root_rot = _quat_to_matrix(root_quat_w)
+    rotations = []
+    for leg, (_offsets, axes) in enumerate(self._chains):
+      rot = root_rot
+      q_offset = leg * 6
+      for joint_index in range(6):
+        joint_rot = _axis_angle_matrix(
+          axes[joint_index], q[..., q_offset + joint_index]
+        )
+        rot = torch.matmul(rot, joint_rot)
+      rotations.append(rot)
+    return torch.stack(rotations, dim=-3)
+
+
+  def sole_contact_points(
+    self,
+    root_pos_w: torch.Tensor,
+    root_quat_w: torch.Tensor,
+    joint_pos: torch.Tensor,
+  ) -> torch.Tensor:
+    """Return heel-to-toe points on both sole bottoms, shape (..., 2, 4, 3).
+
+    Points are expressed in the ankle-roll frame and transformed with the
+    exact same six-joint chain used by foot_positions. They sample the actual
+    Asimov ankle-roll and fixed-toe mesh bottom plane.
+    """
+    if joint_pos.shape[-1] != 12:
+      raise ValueError(f"Expected 12 joint positions, got {joint_pos.shape[-1]}")
+    q = joint_pos.index_select(-1, self._indices)
+    root_rot = _quat_to_matrix(root_quat_w)
+    # CUDA-graph-safe construction: avoid CPU-to-CUDA tensor copies.
+    zero = joint_pos.reshape(-1)[0] * 0.0
+    sole_local = torch.stack((
+      torch.stack((zero - 0.040, zero, zero - 0.034)),
+      torch.stack((zero + 0.045, zero, zero - 0.034)),
+      torch.stack((zero + 0.115, zero, zero - 0.034)),
+      torch.stack((zero + 0.170, zero, zero - 0.034)),
+    ))
+    soles = []
+    for leg, (offsets, axes) in enumerate(self._chains):
+      p = root_pos_w
+      rot = root_rot
+      q_offset = leg * 6
+      for joint_index in range(6):
+        offset = offsets[joint_index]
+        p = p + torch.matmul(
+          rot, offset.expand(*rot.shape[:-2], 3).unsqueeze(-1)
+        ).squeeze(-1)
+        joint_rot = _axis_angle_matrix(
+          axes[joint_index], q[..., q_offset + joint_index]
+        )
+        rot = torch.matmul(rot, joint_rot)
+      local = sole_local.expand(*rot.shape[:-2], *sole_local.shape)
+      world = p.unsqueeze(-2) + torch.matmul(
+        rot.unsqueeze(-3), local.unsqueeze(-1)
+      ).squeeze(-1)
+      soles.append(world)
+    return torch.stack(soles, dim=-3)

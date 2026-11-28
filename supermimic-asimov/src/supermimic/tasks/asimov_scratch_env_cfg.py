@@ -121,13 +121,13 @@ def asimov_scratch_locomotion_env_cfg(play: bool = False) -> ManagerBasedRlEnvCf
         raise TypeError("The 'twist' command must be UniformVelocityCommandCfg")
     twist.asset_name = "robot"
     twist.resampling_time_range = (4.0, 6.0)
-    twist.rel_standing_envs = 0.15
+    twist.rel_standing_envs = 0.0
     twist.rel_heading_envs = 0.0
     twist.heading_command = False
     twist.debug_vis = play
-    twist.ranges.lin_vel_x = (0.0, 0.6)
-    twist.ranges.lin_vel_y = (-0.10, 0.10)
-    twist.ranges.ang_vel_z = (-0.30, 0.30)
+    twist.ranges.lin_vel_x = (0.20, 0.35)
+    twist.ranges.lin_vel_y = (0.0, 0.0)
+    twist.ranges.ang_vel_z = (0.0, 0.0)
     twist.ranges.heading = None
 
     # Replace generic policy/critic groups with the representation's exact

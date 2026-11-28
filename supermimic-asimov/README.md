@@ -1,135 +1,133 @@
-# SuperMimic-Asimov
+# SuperMimic Asimov
 
-Reference-free locomotion experiments for the Asimov 12-DoF biped. The active task, `SuperMimic-ScratchLocomotion-Asimov-12DOF`, learns from simulator experience using velocity commands and a learned world model. It does not load a motion-reference NPZ or prerecorded gait.
+Training and visualization code for reference-free, velocity-command locomotion of the 12-DoF Asimov humanoid using SuperMimic and MJLab.
+
+## Overview
+
+The scratch locomotion task trains the robot to move from velocity commands without a motion-reference dataset. The environment uses joint-position actions and observations containing projected gravity, base angular velocity, relative joint positions and velocities, previous actions, and the commanded base velocity.
+
+SuperMimic learns a latent world model together with the policy. The native viewer can compare the MuJoCo robot with a blue one-step world-model prediction and a green closed-loop imagined rollout.
 
 ## Requirements
 
-- Linux x86-64 and Python 3.13
-- `uv`
-- NVIDIA GPU and a working NVIDIA driver for CUDA training
-- Desktop display session for the native MuJoCo viewer
+- Linux
+- Python `>=3.13,<3.14`
+- NVIDIA GPU with a CUDA-capable driver
+- CUDA-enabled PyTorch environment (the project exposes the `cu128` extra)
+- Git and [uv](https://docs.astral.sh/uv/)
 
-Install `uv` if needed:
+The project expects the sibling `asimov-mjlab` directory because its package configuration references `../asimov-mjlab`.
 
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
+## Installation
 
-## Workspace layout
-
-Keep the project beside the local MJLab fork:
-
-```text
-supermimic_ws/
-├── asimov-mjlab/
-└── supermimic-asimov/
-```
-
-`pyproject.toml` installs `../asimov-mjlab` as an editable dependency. The two directories must remain siblings.
-
-## Install
+Clone the workspace repository so that both project directories remain siblings:
 
 ```bash
+git clone https://github.com/jainluv/supermimic_asimov.git ~/supermimic_ws
 cd ~/supermimic_ws/supermimic-asimov
-uv venv mimic --python 3.13
-source mimic/bin/activate
-uv sync --active --python 3.13 --extra cu128 --no-dev \
-  --default-index https://pypi.org/simple \
-  --no-sources-package mujoco
 ```
 
-Verify the environment and GPU:
+Create the Python environment and install the CUDA-enabled project dependencies:
 
 ```bash
-mimic/bin/python -c "import torch, mujoco, mjlab; print('Torch:', torch.__version__); print('MuJoCo:', mujoco.__version__); print('CUDA:', torch.cuda.is_available()); print('MJLab:', mjlab.__file__)"
-nvidia-smi
+uv sync --extra cu128
 ```
 
-If CUDA reports `False`, check the driver before starting a GPU run.
+Run subsequent commands from `~/supermimic_ws/supermimic-asimov`. The commands below use the environment created by `uv` at `.venv`. If you use a differently named environment, replace `.venv/bin/python` with its Python executable.
+
+Confirm that the environment can import the main runtime dependencies:
+
+```bash
+.venv/bin/python -c "import torch, mujoco, warp; print('torch:', torch.__version__); print('CUDA:', torch.cuda.is_available()); print('MuJoCo:', mujoco.__version__); print('Warp:', warp.__version__)"
+```
+
+## Validate the task
+
+Run the task validation script before training:
+
+```bash
+.venv/bin/python src/supermimic/scripts/validate_scratch_locomotion.py
+```
 
 ## Train
 
-Run from `~/supermimic_ws/supermimic-asimov`. Both commands start a **fresh run** with newly initialized models; they do not resume a previous checkpoint.
-
-100-iteration test run:
+Start a headless training run with 64 parallel environments:
 
 ```bash
-mimic/bin/python src/supermimic/scripts/train_scratch_locomotion.py \
+WANDB_MODE=disabled CUDA_VISIBLE_DEVICES=0 \
+.venv/bin/python src/supermimic/scripts/train_scratch_locomotion.py \
   SuperMimic-ScratchLocomotion-Asimov-12DOF \
-  --runner.max-iterations 100 \
-  --runner.save-interval 100 \
-  --runner.headless True \
-  --runner.use-wandb False
-```
-
-10,000 iterations, saving every 500 iterations:
-
-```bash
-mimic/bin/python src/supermimic/scripts/train_scratch_locomotion.py \
-  SuperMimic-ScratchLocomotion-Asimov-12DOF \
-  --runner.max-iterations 10000 \
+  --runner.num-envs 64 \
+  --runner.max-iterations 1000000 \
   --runner.save-interval 500 \
   --runner.headless True \
-  --runner.use-wandb False
-```
-
-`--runner.headless True` runs training without opening a viewer. `--runner.use-wandb False` disables W&B logging for this run. Keep the training terminal open until it finishes.
-
-## Checkpoints
-
-The runner saves `actor.pt`, `world_model.pt`, and `training_metadata.json` under:
-
-```text
-logs/SuperMimic-ScratchLocomotion-Asimov-12DOF/scratch/<timestamp>/
-```
-
-List runs newest first:
-
-```bash
-ls -td logs/SuperMimic-ScratchLocomotion-Asimov-12DOF/scratch/*/
-```
-
-## View a trained policy
-
-For a specific run, replace `<timestamp>` with the checkpoint directory name:
-
-```bash
-mimic/bin/python src/supermimic/scripts/play_scratch_locomotion.py \
-  SuperMimic-ScratchLocomotion-Asimov-12DOF \
-  --checkpoint-dir logs/SuperMimic-ScratchLocomotion-Asimov-12DOF/scratch/<timestamp> \
+  --runner.use-wandb False \
   --device cuda
 ```
 
-To automatically select the newest complete checkpoint:
+Checkpoints are written beneath:
 
-```bash
-CKPT="$(find logs/SuperMimic-ScratchLocomotion-Asimov-12DOF/scratch \
-  -type f -name actor.pt -printf '%T@ %h\n' | sort -nr | \
-  while read -r stamp dir; do
-    if [ -s "$dir/actor.pt" ] && [ -s "$dir/world_model.pt" ]; then printf '%s\n' "$dir"; break; fi
-  done)"
-test -n "$CKPT" || { echo "No complete checkpoint found"; exit 1; }
-echo "Opening $CKPT"
-mimic/bin/python src/supermimic/scripts/play_scratch_locomotion.py \
-  SuperMimic-ScratchLocomotion-Asimov-12DOF \
-  --checkpoint-dir "$CKPT" --device cuda
+```text
+logs/SuperMimic-ScratchLocomotion-Asimov-12DOF/scratch/<run-directory>/
 ```
 
-Run playback in a desktop session with a working display. If training is still running, use a checkpoint after its save has completed and launch playback in a second terminal. The current scratch viewer shows the simulated robot; the original green/blue world-model ghost overlay has not yet been connected to this viewer.
+A complete viewer checkpoint contains both `actor.pt` and `world_model.pt`.
 
-## Main files
+## Open the native viewer
 
-| File | Purpose |
-|---|---|
-| `src/supermimic/scripts/train_scratch_locomotion.py` | Training entry point. |
-| `src/supermimic/runners/scratch_locomotion_runner.py` | Data collection, world-model and actor updates, checkpoint saving. |
-| `src/supermimic/tasks/asimov_scratch_env_cfg.py` | Robot, scene, sensors and task configuration. |
-| `src/supermimic/envs/scratch_locomotion_env.py` | Imagined locomotion environment, reward and termination logic. |
-| `src/supermimic/utils/asimov_fk.py` | Differentiable leg forward kinematics. |
-| `src/supermimic/scripts/play_scratch_locomotion.py` | Checkpoint playback in the native viewer. |
+The following command selects the most recently modified checkpoint containing both required model files and launches the native viewer:
 
-The Asimov robot model and MJCF assets are in `asimov-mjlab/src/mjlab/asset_zoo/robots/asimov/`.
+```bash
+LATEST=$(find logs/SuperMimic-ScratchLocomotion-Asimov-12DOF/scratch \
+  -type f -name actor.pt -printf '%T@ %h\n' | sort -nr | \
+  while read -r stamp dir; do
+    if [ -s "$dir/actor.pt" ] && [ -s "$dir/world_model.pt" ]; then
+      printf '%s\n' "$dir"
+      break
+    fi
+  done)
 
-## Scope
+test -n "$LATEST" || { echo "No complete checkpoint found"; exit 1; }
+echo "Loading: $LATEST"
 
-This is a SuperMimic-inspired, reference-free locomotion experiment, separate from the original motion-tracking project in `../supermimic`. Visible leg movement or a completed training run is not, by itself, evidence of stable walking; evaluate balance, falls, foot contact, slip and velocity tracking.
+.venv/bin/python src/supermimic/scripts/play_scratch_locomotion.py \
+  SuperMimic-ScratchLocomotion-Asimov-12DOF \
+  --checkpoint-dir "$LATEST" \
+  --device cuda
+```
+
+The viewer presents the simulated robot alongside the learned model predictions. The blue ghost represents the one-step prediction; the green ghost represents the closed-loop imagined rollout.
+
+## Task design
+
+- **Control:** 12 joint-position targets
+- **Command:** planar linear velocity and yaw rate
+- **Physics timestep:** 0.005 s
+- **Control timestep:** 0.02 s
+- **Scene:** flat ground plane
+- **Reference motion:** none
+
+The task uses foot-contact information for gait-related rewards and contact prediction. It does not load motion clips or require an `asimov_ppo_rollout.npz` reference file.
+
+## Troubleshooting
+
+### CUDA is unavailable
+
+Check the installed driver and the PyTorch build from the project environment:
+
+```bash
+nvidia-smi
+.venv/bin/python -c "import torch; print(torch.__version__); print(torch.version.cuda); print(torch.cuda.is_available())"
+```
+
+### The viewer cannot find a checkpoint
+
+Run the checkpoint search from the `supermimic-asimov` directory and confirm that a run directory contains both `actor.pt` and `world_model.pt`.
+
+### Training runs out of GPU memory
+
+Reduce `--runner.num-envs` (for example, from `64` to `32` or `8`) and restart training.
+
+## License
+
+See the repository license file.

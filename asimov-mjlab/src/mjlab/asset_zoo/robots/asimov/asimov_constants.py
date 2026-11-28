@@ -187,12 +187,15 @@ FULL_COLLISION = CollisionCfg(
 
 # Feet only collision (disable self-collision)
 FEET_ONLY_COLLISION = CollisionCfg(
-    geom_names_expr=(r"^(left|right)_ankle_roll_link_collision$",),
+    # Keep both the ankle-roll sole and the fixed toe extension collidable.
+    # Other robot geoms remain disabled by CollisionCfg's default.
+    geom_names_expr=(r"^(left|right)_(ankle_roll_link|toe_link)_collision$",),
     contype=0,
     conaffinity=1,
     condim=3,
     priority=1,
     friction=(0.6,),
+    disable_other_geoms=True,
 )
 
 ##
@@ -236,7 +239,15 @@ for a in ASIMOV_ARTICULATION.actuators:
     assert e is not None
     assert s is not None
     for n in names:
-        ASIMOV_ACTION_SCALE[n] = 0.3 * e / s
+        effort_fraction = {
+            ".*_hip_pitch_joint": 0.56,
+            ".*_hip_roll_joint": 0.53,
+            ".*_hip_yaw_joint": 0.50,
+            ".*_knee_joint": 0.49,
+            ".*_ankle_pitch_joint": 0.27,
+            ".*_ankle_roll_joint": 0.20,
+        }
+        ASIMOV_ACTION_SCALE[n] = effort_fraction.get(n, 0.3) * e / s
 
 
 if __name__ == "__main__":
